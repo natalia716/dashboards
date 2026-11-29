@@ -24,3 +24,6 @@ payt/.wrangler/
 
 # arquivos de trabalho locais
 transcricao-aula.md
+
+# scripts temporários de edição
+_patch*.js
