@@ -162,7 +162,7 @@ function normKey(v) {
 }
 
 // ---- Meta: campanhas do projeto (as que batem com filtroCampanha) e a data inicial da coleta ----
-async function fetchCampaigns(filtro = CAMP_FILTER, desde = SINCE) {
+async function fetchCampaigns(filtro = CAMP_FILTER, desde = SINCE, ate = null) {
   const allCampaigns = (await graphGetAll(`${ACCOUNT}/campaigns`, {
     fields: 'id,name,status,objective,start_time,stop_time,daily_budget'
   })).map(c => ({
@@ -172,7 +172,11 @@ async function fetchCampaigns(filtro = CAMP_FILTER, desde = SINCE) {
     dailyBudget: c.daily_budget ? Number(c.daily_budget) / 100 : null
   }));
   // só campanhas do projeto: batem com filtroCampanha E começaram a partir de `desde` (descarta testes antigos com o mesmo nome)
-  const campaigns = allCampaigns.filter(c => filtro.test(c.name) && (!c.start || c.start >= desde));
+  // `ate` fecha a janela de criação: edições seguidas do mesmo lançamento repetem a sigla no
+  // nome (WORKSHOP -> WORKSHOP-2) e é a data de início que separa uma edição da outra
+  const campaigns = allCampaigns.filter(c => filtro.test(c.name)
+    && (!c.start || c.start >= desde)
+    && (!ate || !c.start || c.start <= ate));
   if (!campaigns.length) throw new Error(`nenhuma campanha bate com o filtro "${filtro.source}" (início a partir de ${desde}) na conta ${ACCOUNT}`);
   // busca só desde a primeira campanha do projeto (mantém a coleta leve — roda a cada 15 min)
   const firstStart = campaigns.map(c => c.start).filter(Boolean).sort()[0] || desde;
@@ -473,7 +477,7 @@ async function mainLancamento() {
   const campaigns = [];
   let since = null;
   for (const ev of EVENTOS) {
-    const r = await fetchCampaigns(new RegExp(ev.filtroCampanha, 'i'), ev.campanhaDesde || ev.desde || SINCE);
+    const r = await fetchCampaigns(new RegExp(ev.filtroCampanha, 'i'), ev.campanhaDesde || ev.desde || SINCE, ev.campanhaAte || null);
     // a mesma campanha pode servir a dois eventos (ver "eventosPorData"): fica com o primeiro
     for (const c of r.campaigns) if (!campaigns.some(x => x.id === c.id)) campaigns.push({ ...c, evento: ev.id });
     if (!since || r.since < since) since = r.since;

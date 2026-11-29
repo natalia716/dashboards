@@ -39,8 +39,17 @@
       "filtroCampanha": "WORKSHOP|WORKSOP",
       "campanhaDesde": "2026-10-21",
       "desde": "2026-10-22",
-      "ate": "2026-11-11"
+      "ate": "2026-11-11",
+      "campanhaAte": "2026-11-27"
+    },
+    {
+      "id": "ws3",
+      "nome": "Workshop 3",
+      "filtroCampanha": "WORKSHOP|WORKSOP",
+      "campanhaDesde": "2026-11-28",
+      "desde": "2026-11-28",
+      "ate": "2026-12-05"
     }
   ],
-  "eventoPadrao": "ws2"
+  "eventoPadrao": "ws3"
 }
