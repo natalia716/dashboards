@@ -976,7 +976,7 @@ async function vendasComCache(buscar) {
   if (!CFG.vendas || !CFG.vendas.planilha) return null;
   const cacheFile = path.join(OUT, 'cache', 'vendas.json');
   try {
-    const vendas = { ...(await buscar()), fetchedAt: new Date().toISOString() };
+    const vendas = { ...(await buscar()), fetchedAt: new Date().toISOString(), config: JSON.stringify(CFG.vendas) };
     fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
     fs.writeFileSync(cacheFile, JSON.stringify(vendas));
     return vendas;
@@ -1001,7 +1001,9 @@ async function mainCaptacaoEncerrada() {
   const cacheFile = path.join(OUT, 'cache', 'vendas.json');
   let vendas = fs.existsSync(cacheFile) ? JSON.parse(fs.readFileSync(cacheFile, 'utf8')) : null;
   const idadeH = vendas && vendas.fetchedAt ? (Date.now() - Date.parse(vendas.fetchedAt)) / 3600000 : Infinity;
-  if (idadeH >= VENDAS_A_CADA_H || process.env.FORCAR_VENDAS) {
+  // config das vendas mudou (ex.: aba nova de produto): lê na hora, sem esperar a leitura do dia
+  const configMudou = vendas && vendas.config !== JSON.stringify(CFG.vendas);
+  if (idadeH >= VENDAS_A_CADA_H || configMudou || process.env.FORCAR_VENDAS) {
     vendas = await vendasComCache(async () => {
       const ads = JSON.parse(fs.readFileSync(path.join(SNAP_DIR, 'ads.json'), 'utf8')).rows;
       const { leads, leadByEmail } = parseLeadsCaptacao(await fetchSheetRows(SHEET_CSV), tempsByNameOf(ads));
