@@ -655,7 +655,9 @@ const D = /*__DATA__*/{};
   const fmtPct = v => ok(v) ? N2.format(v * 100) + '%' : '—';
   const fmtPct1 = v => ok(v) ? N1.format(v * 100) + '%' : '—';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  // "+" vira espaço: na UTM o "+" do nome do conjunto/anúncio chega como espaço ("Empreender+Vendas" → "Empreender Vendas"),
+  // e sem isso o mesmo público saía em duas linhas (uma com as vendas, outra com o investimento)
+  const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\+/g, ' ').replace(/\s+/g, ' ').trim();
 
   // ---------- temperatura: cor segue a temperatura, nunca a posição ----------
   const TEMPS = [
