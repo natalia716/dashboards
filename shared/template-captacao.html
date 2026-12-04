@@ -133,6 +133,9 @@
   .viewNote { margin: 0; color: var(--muted); font-size: 12.5px; }
   .dbMore { margin: 0 22px 16px; }
   .dbMore:empty { display: none; }
+  .dbProdBar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); font-weight: 500; }
+  .dbProdBar .seg button { white-space: nowrap; }
+  #dbItens .hbar { grid-template-columns: minmax(140px, 300px) 1fr 110px; }
   table.qtbl td:first-child { min-width: 300px; }
   table.qtbl td.bar { min-width: 180px; }
   .qgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 36px; padding: 6px 22px 20px; }
@@ -370,6 +373,7 @@
     table.resp tfoot tr { background: var(--surface-2); }
     table.resp tfoot td { background: none; }
     .creative .nm strong { max-width: none; }
+    #dbItens .hbar { grid-template-columns: 120px 1fr 96px; }
     .view { gap: 22px; }
     /* qualificação por origem → card: nome e barra em cima, números em grade de 4 com o rótulo acima */
     .qrows { padding-inline: 16px; }
@@ -574,8 +578,14 @@
 
 <div class="view" data-view="debriefing" hidden>
   <div class="card" id="dbOff" hidden><div class="empty">Planilha de vendas ainda não conectada.</div></div>
-  <p class="viewNote">Acumulado do lançamento: o filtro de período não vale para esta aba. Cada compradora conta pelo primeiro cadastro dela na captação; vendas com o mesmo e-mail contam uma vez.<span id="dbFetched"></span></p>
+  <p class="viewNote">Acumulado do lançamento: o filtro de período não vale para esta aba. Cada compradora conta pelo primeiro cadastro dela na captação; vendas com o mesmo e-mail contam uma vez por produto (quem comprou os dois aparece nos dois em "Todos").<span id="dbFetched"></span></p>
+  <div class="dbProdBar" id="dbProdBar" hidden><span>Produto</span><div class="seg" id="dbProdSeg" role="group" aria-label="Filtrar vendas por produto"></div></div>
   <section class="kpis" id="dbKpis" aria-label="Resumo das vendas"></section>
+
+  <section class="card" id="dbItensCard" aria-labelledby="h-dbitens" hidden>
+    <div class="card-head"><h2 id="h-dbitens">O que compraram</h2></div>
+    <div class="hbars" id="dbItens"></div>
+  </section>
 
   <section class="card" aria-labelledby="h-dborig">
     <div class="card-head"><h2 id="h-dborig">Vendas por origem</h2></div>
@@ -1304,22 +1314,27 @@ const D = /*__DATA__*/{};
   // =================== DEBRIEFING: vendas cruzadas com a captação (acumulado, sem filtro de período) ===================
   const VD = D.vendas;
   // compradora: [valor US$, temperatura do lead, criativo, conjunto, país da campanha, origem orgânica, faixa da pesquisa, país, aluna]
-  const VROWS = VD ? VD.rows.map(r => ({ usd: r[0], temp: r[1], criativo: r[2], conjunto: r[3], pc: r[4], origem: r[5], faixa: r[6], pais: r[7], aluna: !!r[8] })) : [];
+  const VROWS = VD ? VD.rows.map(r => ({ usd: r[0], temp: r[1], criativo: r[2], conjunto: r[3], pc: r[4], origem: r[5], faixa: r[6], pais: r[7], aluna: r[8] == null ? null : !!r[8], produto: r[9] || null, item: r[10] || null })) : [];
+  // produtos (abas da planilha de vendas): o filtro começa no primeiro, o produto principal
+  const PRODS = (VD && VD.produtos) || [];
+  state.dbProd = PRODS[0] || 'todos';
   state.dbAllSeg = false; state.dbAllAds = false;
 
   function renderDebriefing() {
     $('dbOff').hidden = !!VD;
-    document.querySelectorAll('[data-view=debriefing] > :not(#dbOff)').forEach(el => { el.hidden = !VD; });
+    document.querySelectorAll('[data-view=debriefing] > :not(#dbOff):not(#dbProdBar):not(#dbItensCard)').forEach(el => { el.hidden = !VD; });
     if (!VD) return;
+    const V = state.dbProd === 'todos' ? VROWS : VROWS.filter(v => v.produto === state.dbProd);
+    document.querySelectorAll('#dbProdSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === state.dbProd)));
     const sumV = list => ({ n: list.length, usd: list.reduce((s, v) => s + v.usd, 0) });
-    const all = sumV(VROWS);
+    const all = sumV(V);
     const spendAll = sumIns(INS).spend;
-    const paidV = sumV(VROWS.filter(v => PAID.has(v.temp)));
-    const orgV = sumV(VROWS.filter(v => v.temp === 'organico'));
+    const paidV = sumV(V.filter(v => PAID.has(v.temp)));
+    const orgV = sumV(V.filter(v => v.temp === 'organico'));
     const leadsPaid = LEADS.filter(l => PAID.has(l.temp)).length, leadsOrg = LEADS.filter(l => l.temp === 'organico').length;
-    const resp = VROWS.filter(v => v.faixa && v.faixa !== 'sem_resposta');
-    const fora = VROWS.filter(v => v.temp === 'sem_lead').length;
-    const alunas = VROWS.filter(v => v.aluna).length;
+    const resp = V.filter(v => v.faixa && v.faixa !== 'sem_resposta');
+    const fora = V.filter(v => v.temp === 'sem_lead').length;
+    const comAluna = V.filter(v => v.aluna != null), alunas = comAluna.filter(v => v.aluna).length;   // só a aba do produto principal tem a coluna
     const roas = (usd, spend) => spend > 0 ? (usd / spend).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—';
     const conv = (n, leads) => leads ? fmtPct(n / leads) : '—';
     const k = (lbl, val, sub, color) => `<div class="card kpi"><div class="lbl">${color ? `<i style="background:${color}"></i>` : ''}${lbl}</div><div class="val num">${val}</div><div class="sub">${sub}</div></div>`;
@@ -1329,7 +1344,7 @@ const D = /*__DATA__*/{};
       k('ROAS do tráfego', roas(paidV.usd, spendAll), `<span><b>${fmtMoney0(paidV.usd)}</b> em vendas</span>`, 'var(--quente)'),
       k('Conversão do tráfego', conv(paidV.n, leadsPaid), `<span>orgânico: <b>${conv(orgV.n, leadsOrg)}</b></span>`, 'var(--quente)'),
       k('Alta qualificação', resp.length ? fmtPct1(resp.filter(v => v.faixa === 'alta').length / resp.length) : '—', `<span>das <b>${fmtInt(resp.length)}</b> que responderam</span>`, 'var(--q-alta)'),
-      k('Alunas', fmtInt(alunas), `<span><b>${all.n ? fmtPct1(alunas / all.n) : '—'}</b> das vendas</span>`),
+      k('Alunas', comAluna.length ? fmtInt(alunas) : '—', comAluna.length ? `<span><b>${fmtPct1(alunas / comAluna.length)}</b> das vendas${comAluna.length < all.n ? ' do ' + esc(PRODS[0] || 'principal') : ''}</span>` : '<span>sem essa informação</span>'),
     ].join('');
 
     const head = (id, first, cols) => { $(id).innerHTML = `<th>${first}</th>` + cols.map(c => `<th>${c}</th>`).join(''); };
@@ -1341,7 +1356,7 @@ const D = /*__DATA__*/{};
     const spendTemp = {}; for (const r of INS) { const a = AD_BY_ID.get(r.adId); const t = (a && a.temp) || 'pago'; spendTemp[t] = (spendTemp[t] || 0) + r.spend; }
     const leadsTemp = countBy(LEADS, l => l.temp);
     head('dbOrigHead', 'Origem', COLS_V);
-    $('dbOrigBody').innerHTML = PQ_TEMPS.map(tp => ({ tp, v: sumV(VROWS.filter(x => x.temp === tp.k)) })).filter(x => x.v.n || (x.tp.k !== 'sem_lead' && x.tp.k !== 'pago'))
+    $('dbOrigBody').innerHTML = PQ_TEMPS.map(tp => ({ tp, v: sumV(V.filter(x => x.temp === tp.k)) })).filter(x => x.v.n || (x.tp.k !== 'sem_lead' && x.tp.k !== 'pago'))
       .map(({ tp, v }) => `<tr><td><span class="nm" style="display:inline-flex;align-items:center;gap:8px;font-weight:600"><i style="width:10px;height:10px;border-radius:50%;background:${tp.c}"></i>${tp.k === 'sem_lead' ? 'Fora da base de leads' : tp.l}</span></td>`
         + cells(v, tp.k === 'sem_lead' ? null : (leadsTemp.get(tp.k) || 0), PAID.has(tp.k) ? (spendTemp[tp.k] || 0) : null) + '</tr>').join('');
 
@@ -1350,7 +1365,7 @@ const D = /*__DATA__*/{};
     const seg = (key, label) => segs.get(key) || segs.set(key, { key, label, temps: new Set(), v: [], leads: 0, spend: 0 }).get(key);
     for (const l of LEADS) if (PAID.has(l.temp)) { const s = seg(`${norm(l.conjunto)}|${l.paisCampanha || ''}`, segLabel(l.conjunto, l.paisCampanha)); s.leads++; s.temps.add(l.temp); }
     for (const r of INS) { const a = AD_BY_ID.get(r.adId); if (!a) continue; const pc = CAMP_TAG.get(a.campaignId) || ''; const s = seg(`${norm(a.adsetName)}|${pc}`, segLabel(a.adsetName, pc)); s.spend += r.spend; if (a.temp) s.temps.add(a.temp); }
-    for (const v of VROWS) if (PAID.has(v.temp)) seg(`${norm(v.conjunto)}|${v.pc || ''}`, segLabel(v.conjunto, v.pc)).v.push(v);
+    for (const v of V) if (PAID.has(v.temp)) seg(`${norm(v.conjunto)}|${v.pc || ''}`, segLabel(v.conjunto, v.pc)).v.push(v);
     const segRows = [...segs.values()].map(s => ({ ...s, sv: sumV(s.v) })).filter(s => s.sv.n || s.spend > 0)
       .sort((a, b) => b.sv.usd - a.sv.usd || (b.spend > 0 ? b.sv.usd / b.spend : 0) - (a.spend > 0 ? a.sv.usd / a.spend : 0) || b.spend - a.spend);
     const withSale = segRows.filter(s => s.sv.n);
@@ -1365,7 +1380,7 @@ const D = /*__DATA__*/{};
     const adA = name => adsAgg.get(norm(name)) || adsAgg.set(norm(name), { name, v: [], leads: 0, spend: 0 }).get(norm(name));
     for (const l of LEADS) if (PAID.has(l.temp) && l.criativo) adA(l.criativo).leads++;
     for (const r of INS) { const a = AD_BY_ID.get(r.adId); if (a) adA(a.name).spend += r.spend; }
-    for (const v of VROWS) if (PAID.has(v.temp)) adA(v.criativo || '(sem utm_content)').v.push(v);
+    for (const v of V) if (PAID.has(v.temp)) adA(v.criativo || '(sem utm_content)').v.push(v);
     const adRows = [...adsAgg.values()].map(x => ({ ...x, sv: sumV(x.v) })).filter(x => x.sv.n || x.spend > 0)
       .sort((a, b) => b.sv.usd - a.sv.usd || b.spend - a.spend);
     const adsWith = adRows.filter(x => x.sv.n);
@@ -1384,7 +1399,7 @@ const D = /*__DATA__*/{};
 
     // ---- orgânico por origem ----
     const orgLeads = countBy(LEADS.filter(l => l.temp === 'organico'), l => origemLabel(l.origem));
-    const orgBy = new Map(); for (const v of VROWS) if (v.temp === 'organico') { const kk = origemLabel(v.origem); (orgBy.get(kk) || orgBy.set(kk, []).get(kk)).push(v); }
+    const orgBy = new Map(); for (const v of V) if (v.temp === 'organico') { const kk = origemLabel(v.origem); (orgBy.get(kk) || orgBy.set(kk, []).get(kk)).push(v); }
     const orgRows = [...orgBy].map(([kk, list]) => ({ kk, sv: sumV(list) })).sort((a, b) => b.sv.usd - a.sv.usd);
     head('dbOrgHead', 'Origem', ['Vendas', 'Faturamento', 'Leads', 'Conversão']);
     $('dbOrgBody').innerHTML = orgRows.map(x => `<tr><td>${esc(x.kk)}</td><td class="num">${fmtInt(x.sv.n)}</td><td class="num">${fmtMoney0(x.sv.usd)}</td><td class="num">${fmtInt(orgLeads.get(x.kk) || 0)}</td><td class="num">${conv(x.sv.n, orgLeads.get(x.kk) || 0)}</td></tr>`).join('');
@@ -1397,9 +1412,17 @@ const D = /*__DATA__*/{};
         : '<div class="chart-empty">Sem vendas.</div>';
     };
     const fx = FAIXAS.concat([{ k: 'sem_resposta', l: 'Não respondeu', c: 'var(--line-strong)' }]);
-    bars('dbFaixas', fx.map(f => { const s = sumV(VROWS.filter(v => v.faixa === f.k)); return { l: f.k === 'nula' || f.k === 'sem_resposta' ? f.l : f.l + ' qualificação', n: s.n, usd: s.usd, c: f.c }; }).filter(x => x.n));
-    const byPais = new Map(); for (const v of VROWS) { const kk = v.pais || 'Fora da base de leads'; (byPais.get(kk) || byPais.set(kk, []).get(kk)).push(v); }
+    bars('dbFaixas', fx.map(f => { const s = sumV(V.filter(v => v.faixa === f.k)); return { l: f.k === 'nula' || f.k === 'sem_resposta' ? f.l : f.l + ' qualificação', n: s.n, usd: s.usd, c: f.c }; }).filter(x => x.n));
+    const itens = new Map(); for (const v of V) if (v.item) (itens.get(v.item) || itens.set(v.item, []).get(v.item)).push(v);
+    $('dbItensCard').hidden = !itens.size;
+    bars('dbItens', [...itens].map(([l, list]) => ({ l, ...sumV(list), c: 'var(--accent)' })).sort((a, b) => b.n - a.n || b.usd - a.usd));
+    const byPais = new Map(); for (const v of V) { const kk = v.pais || 'Fora da base de leads'; (byPais.get(kk) || byPais.set(kk, []).get(kk)).push(v); }
     bars('dbPaises', [...byPais].map(([l, list]) => ({ l, ...sumV(list), c: l === 'Fora da base de leads' ? 'var(--line-strong)' : 'var(--ink)' })).sort((a, b) => (a.l === 'Fora da base de leads') - (b.l === 'Fora da base de leads') || b.n - a.n));
+  }
+  if (PRODS.length > 1) {
+    $('dbProdSeg').innerHTML = PRODS.map(p => `<button data-p="${esc(p)}">${esc(p)}</button>`).join('') + '<button data-p="todos">Todos</button>';
+    $('dbProdBar').hidden = false;
+    $('dbProdSeg').addEventListener('click', e => { const b = e.target.closest('button[data-p]'); if (!b) return; state.dbProd = b.dataset.p; renderDebriefing(); labelCells(); });
   }
   $('dbSegMore').addEventListener('click', () => { state.dbAllSeg = !state.dbAllSeg; renderDebriefing(); labelCells(); });
   $('dbAdsMore').addEventListener('click', () => { state.dbAllAds = !state.dbAllAds; renderDebriefing(); labelCells(); });

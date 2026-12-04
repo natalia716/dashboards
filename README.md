@@ -197,6 +197,11 @@ mostra vendas, faturamento, ROAS e conversão (vendas ÷ leads) por origem, púb
 qualificação de quem comprou e o país — **acumulado**, sem o filtro de período. Nome, e-mail, telefone, links e closer não
 saem do `refresh.js`; e-mail repetido conta uma vez. País da campanha = a última tag que é país (`[CHILE][ESCALA]` → Chile).
 
+Vários produtos (ex.: principal e downsell, cada um numa aba): `"abas": [{ "gid": "0", "produto": "Black Queen" },
+{ "gid": "…", "produto": "Downsell", "item": "qué compró?", "corrigir": { "FLASHQ QUEEN": "FLASH QUEEN" } }]`. A aba ganha
+o filtro Produto (começa no primeiro) e, quando há `item`, o card "O que compraram". Preço aceita "1500 USD", "USD 897",
+"722.5 USD", "555.0" e "1.425,50".
+
 ### Pesquisa de qualificação (`"pesquisa"` no config)
 
 `planilha` (precisa estar "qualquer pessoa com o link pode ver", com `Date` e `email`), `perguntas` (colunas fechadas

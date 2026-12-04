@@ -740,28 +740,51 @@ const campTag = name => {
 //      e-mail (o primeiro cadastro dela, como no resto do painel) e à faixa da pesquisa. Sai uma linha por compradora SEM
 //      nome, e-mail, telefone, links ou closer: [valor US$, temperatura, criativo, conjunto, país da campanha, origem orgânica,
 //      faixa da pesquisa, país do lead, aluna 0/1]. E-mail repetido = a mesma compradora (conta uma vez).
+// Valor em dólar de textos como "1500 USD", "USD 897", "722.5 USD", "555.0", "1.500" ou "1.425,50":
+// separador seguido de 1–2 dígitos no fim é decimal; seguido de 3, é milhar
+function parseValor(v) {
+  const s = String(v || '').replace(/[^\d.,]/g, '');
+  if (/,\d{1,2}$/.test(s)) return parseFloat(s.replace(/\./g, '').replace(',', '.')) || 0;
+  if (/\.\d{1,2}$/.test(s)) return parseFloat(s.replace(/,/g, '')) || 0;
+  return parseFloat(s.replace(/[.,]/g, '')) || 0;
+}
+
+// o que foi comprado, em maiúsculas; "corrigir" ({ "FLASHQ QUEEN": "FLASH QUEEN" }) junta grafias diferentes do mesmo item
+function itemDe(v, corrigir) {
+  let s = String(v || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  for (const [de, para] of Object.entries(corrigir || {})) s = s.split(de.toUpperCase()).join(para.toUpperCase());
+  return s || null;
+}
+
+// Cada aba de "vendas.abas" ({ gid, produto, item?, corrigir? }) é um produto (ex.: o principal e o downsell); sem "abas", a 1ª aba.
+// "item" = coluna com o que foi comprado (o downsell tem vários). Dentro de uma aba, e-mail repetido conta uma vez.
 async function fetchVendas(leads, leadByEmail, faixaByEmail) {
-  const rows = await fetchSheetRows(sheetCsvUrl(CFG.vendas.planilha));
-  if (!rows.length || /<html/i.test(rows[0].join(''))) throw new Error('planilha de vendas vazia ou inacessível (ela precisa estar como "qualquer pessoa com o link pode ver")');
-  const header = rows[0].map(h => normKey(h));
-  const col = re => header.findIndex(h => re.test(h));
-  const cEmail = col(/e-?mail/), cValor = col(/precio|preco|valor|price/), cAluna = col(/alumna|aluna/);
-  if (cEmail < 0 || cValor < 0) throw new Error('planilha de vendas sem as colunas de e-mail e preço');
-  const seen = new Set();
+  const abas = CFG.vendas.abas || [{ gid: CFG.vendas.planilha.gid || null, produto: null }];
   const out = [];
   let repetidas = 0;
-  for (const r of rows.slice(1)) {
-    const email = String(r[cEmail] || '').trim().toLowerCase();
-    if (!email) continue;
-    if (seen.has(email)) { repetidas++; continue; }
-    seen.add(email);
-    const usd = parseFloat(String(r[cValor] || '').replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0;
-    const li = leadByEmail.get(email);
-    const l = li != null ? leads[li] : null;
-    out.push([usd, l ? l[2] : 'sem_lead', l ? l[5] : null, l ? l[7] : null, l ? l[8] : null, l ? l[4] : null,
-      faixaByEmail ? (faixaByEmail.get(email) || 'sem_resposta') : null, l ? l[3] : null, cAluna >= 0 && /^si|^sim/i.test(normKey(r[cAluna])) ? 1 : 0]);
+  for (const aba of abas) {
+    const rows = await fetchSheetRows(sheetCsvUrl({ id: CFG.vendas.planilha.id, gid: aba.gid }));
+    if (!rows.length || /<html/i.test(rows[0].join(''))) throw new Error(`planilha de vendas${aba.produto ? ` (${aba.produto})` : ''} vazia ou inacessível (ela precisa estar como "qualquer pessoa com o link pode ver")`);
+    const header = rows[0].map(h => normKey(h));
+    const col = re => header.findIndex(h => re.test(h));
+    const cEmail = col(/e-?mail/), cValor = col(/precio|preco|valor|price/), cAluna = col(/alumna|aluna/);
+    const cItem = aba.item ? header.indexOf(normKey(aba.item)) : -1;
+    if (cEmail < 0 || cValor < 0) throw new Error(`planilha de vendas${aba.produto ? ` (${aba.produto})` : ''} sem as colunas de e-mail e preço`);
+    const seen = new Set();
+    for (const r of rows.slice(1)) {
+      const email = String(r[cEmail] || '').trim().toLowerCase();
+      if (!email) continue;
+      if (seen.has(email)) { repetidas++; continue; }
+      seen.add(email);
+      const li = leadByEmail.get(email);
+      const l = li != null ? leads[li] : null;
+      out.push([parseValor(r[cValor]), l ? l[2] : 'sem_lead', l ? l[5] : null, l ? l[7] : null, l ? l[8] : null, l ? l[4] : null,
+        faixaByEmail ? (faixaByEmail.get(email) || 'sem_resposta') : null, l ? l[3] : null,
+        cAluna >= 0 ? (/^si|^sim/i.test(normKey(r[cAluna])) ? 1 : 0) : null,
+        aba.produto || null, cItem >= 0 ? itemDe(r[cItem], aba.corrigir) : null]);
+    }
   }
-  return { cols: ['usd', 'temp', 'criativo', 'conjunto', 'paisCampanha', 'origem', 'faixa', 'pais', 'aluna'], rows: out, repetidas };
+  return { cols: ['usd', 'temp', 'criativo', 'conjunto', 'paisCampanha', 'origem', 'faixa', 'pais', 'aluna', 'produto', 'item'], rows: out, repetidas, produtos: abas.map(a => a.produto).filter(Boolean) };
 }
 
 async function fetchPesquisa(leads, leadByEmail, faixaByEmail) {

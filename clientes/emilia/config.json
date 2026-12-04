@@ -19,7 +19,11 @@
     "planilha": {
       "id": "1RTUvrykLWOzGbQziUqCfgaO5LRCm_xh5yfSxgCe4LAw",
       "gid": null
-    }
+    },
+    "abas": [
+      { "gid": "0", "produto": "Black Queen" },
+      { "gid": "1481297844", "produto": "Downsell", "item": "qué compró?", "corrigir": { "FLASHQ QUEEN": "FLASH QUEEN", "FLASH QUEN": "FLASH QUEEN" } }
+    ]
   },
   "pesquisa": {
     "planilha": {
