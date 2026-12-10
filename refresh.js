@@ -378,6 +378,14 @@ function casadorDeAnuncio(ads, entregaNoDia = new Set()) {
   };
 }
 
+// de cada chave de `col` para o nome da coluna no arquivo importado
+const CAMPO_PLANILHA = {
+  invoice: 'invoice_id', status: 'status', sale: 'sale_date', total: 'total_cents',
+  product: 'product_id', pname: 'product_name', pnames: 'products_names', products: 'products_ids',
+  uc: 'utm_campaign', uct: 'utm_content', usrc: 'utm_source', umed: 'utm_medium', uterm: 'utm_term',
+  srcp: 'src', sck: 'sck', customer: 'customer_id', emailHash: 'email_hash',
+};
+
 async function fetchHublaSales(ads, entregaNoDia = new Set()) {
   if (!CFG.hubla || !CFG.hubla.planilha || !CFG.hubla.planilha.id) return null;
   const csvText = await (await fetch(sheetCsvUrl(CFG.hubla.planilha), { redirect: 'follow' })).text();
@@ -399,6 +407,23 @@ async function fetchHublaSales(ads, entregaNoDia = new Set()) {
   // última linha de cada fatura = status atual (paid → venda; refunded/chargeback depois → sai)
   const byInvoice = new Map();
   for (const r of rows.slice(1)) { const id = g(r, col.invoice); if (id) byInvoice.set(id, r); }
+
+  // Vendas importadas de um export .xlsx (período em que o webhook não entregou). O que chegou
+  // pela planilha manda: a fatura importada só entra se o webhook não a tiver trazido.
+  const importadas = (() => {
+    const arq = path.join(DIR, 'vendas-importadas.json');
+    if (!fs.existsSync(arq)) return [];
+    try { return JSON.parse(fs.readFileSync(arq, 'utf8')).rows || []; } catch (e) { return []; }
+  })();
+  let usadas = 0;
+  for (const v of importadas) {
+    if (!v.invoice_id || byInvoice.has(v.invoice_id)) continue;
+    const linha = [];
+    for (const campo in col) if (col[campo] >= 0 && v[CAMPO_PLANILHA[campo]] != null) linha[col[campo]] = v[CAMPO_PLANILHA[campo]];
+    byInvoice.set(v.invoice_id, linha);
+    usadas++;
+  }
+  if (usadas) console.log(`[${slug}] ${usadas} venda(s) do export manual (vendas-importadas.json)`);
 
   const adDaVenda = casadorDeAnuncio(ads, entregaNoDia);
   const sales = [];
