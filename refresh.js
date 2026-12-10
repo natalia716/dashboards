@@ -387,7 +387,7 @@ async function fetchHublaSales(ads, entregaNoDia = new Set()) {
   const idx = name => header.indexOf(normKey(name));
   const col = {
     invoice: idx('invoice_id'), status: idx('status'), sale: idx('sale_date'), total: idx('total_cents'),
-    product: idx('product_id'), products: idx('products_ids'), uc: idx('utm_campaign'), uct: idx('utm_content'),
+    product: idx('product_id'), pname: idx('product_name'), products: idx('products_ids'), uc: idx('utm_campaign'), uct: idx('utm_content'),
     usrc: idx('utm_source'), umed: idx('utm_medium'), uterm: idx('utm_term'), srcp: idx('src'), sck: idx('sck'),
     customer: idx('customer_id'), emailHash: idx('email_hash') // só existem a partir da v2 do webhook-planilha.gs
   };
@@ -402,6 +402,7 @@ async function fetchHublaSales(ads, entregaNoDia = new Set()) {
 
   const adDaVenda = casadorDeAnuncio(ads, entregaNoDia);
   const sales = [];
+  const ignoradas = []; // faturas pagas que o filtro de produto descartou
   for (const [invoiceId, r] of byInvoice) {
     if (g(r, col.status).toLowerCase() !== 'paid') continue;
     // eventos de teste (sandbox da Hubla termina o id com "-tester"; nossos testes começam com "TESTE-") não são venda
@@ -414,7 +415,12 @@ async function fetchHublaSales(ads, entregaNoDia = new Set()) {
     const bump = bumpIds.length ? prodIds.some(x => bumpIds.includes(x)) : prods.length > 1;
     // venda principal = fatura com o produto principal; sem a lista, tudo que não for só order bump
     const main = produtos.length ? prodIds.some(x => produtos.includes(x)) : !(bumpIds.length && prods.every(x => bumpIds.includes(x)));
-    if (!main && !bump) continue;
+    if (!main && !bump) {
+      // a cada lançamento o produto na Hubla muda; se o config não for atualizado, a venda some
+      // do painel sem avisar — aqui fica o registro para aparecer no resumo da coleta
+      ignoradas.push({ data: saleDateSP(g(r, col.sale)), produto: (g(r, col.pname) || prods.join(' | ') || '(sem nome)').slice(0, 60) });
+      continue;
+    }
     const date = saleDateSP(g(r, col.sale));
     if (!date) continue;
     const { adId, uct } = adDaVenda(g(r, col.uct), date);
@@ -424,6 +430,11 @@ async function fetchHublaSales(ads, entregaNoDia = new Set()) {
     };
     const origem = origemDaVenda({ adId, ...rastreio });
     sales.push({ date, invoiceId, adId, main, bump, origem, ...rastreio, customerId: g(r, col.customer) || null, emailHash: (g(r, col.emailHash) || '').toLowerCase() || null, valueCents: Math.round(Number(g(r, col.total)) || 0), utmCampaign: normKey(g(r, col.uc)) || null, utmContent: uct || null });
+  }
+  if (ignoradas.length) {
+    const recentes = ignoradas.filter(x => x.data).sort((a, b) => b.data.localeCompare(a.data)).slice(0, 3);
+    const quais = [...new Set(recentes.map(x => x.produto))].join(', ');
+    console.error(`[${slug}] ATENCAO: ${ignoradas.length} fatura(s) paga(s) fora do filtro de produto (hubla.produtos) — ex.: ${quais}`);
   }
   return sales;
 }

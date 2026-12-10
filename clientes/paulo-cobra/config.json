@@ -48,8 +48,17 @@
       "filtroCampanha": "WORKSHOP|WORKSOP",
       "campanhaDesde": "2026-11-28",
       "desde": "2026-11-28",
-      "ate": "2026-12-05"
+      "ate": "2026-12-05",
+      "campanhaAte": "2026-12-08"
+    },
+    {
+      "id": "ws4",
+      "nome": "Workshop 4",
+      "filtroCampanha": "WORKSHOP|WORKSOP",
+      "campanhaDesde": "2026-12-09",
+      "desde": "2026-12-09",
+      "ate": null
     }
   ],
-  "eventoPadrao": "ws3"
+  "eventoPadrao": "ws4"
 }
