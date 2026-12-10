@@ -387,7 +387,7 @@ async function fetchHublaSales(ads, entregaNoDia = new Set()) {
   const idx = name => header.indexOf(normKey(name));
   const col = {
     invoice: idx('invoice_id'), status: idx('status'), sale: idx('sale_date'), total: idx('total_cents'),
-    product: idx('product_id'), pname: idx('product_name'), products: idx('products_ids'), uc: idx('utm_campaign'), uct: idx('utm_content'),
+    product: idx('product_id'), pname: idx('product_name'), pnames: idx('products_names'), products: idx('products_ids'), uc: idx('utm_campaign'), uct: idx('utm_content'),
     usrc: idx('utm_source'), umed: idx('utm_medium'), uterm: idx('utm_term'), srcp: idx('src'), sck: idx('sck'),
     customer: idx('customer_id'), emailHash: idx('email_hash') // só existem a partir da v2 do webhook-planilha.gs
   };
@@ -411,10 +411,14 @@ async function fetchHublaSales(ads, entregaNoDia = new Set()) {
     // Atenção: a Hubla usa ids DIFERENTES para o mesmo produto nos dois campos, por isso não dá para somar os dois.
     const prods = (g(r, col.products) || g(r, col.product)).split('|').map(x => x.trim()).filter(Boolean);
     const prodIds = [...new Set(prods.concat(g(r, col.product) ? [g(r, col.product).trim()] : []))]; // para casar com o config, que pode trazer qualquer um dos ids
+    // nomes dos produtos da fatura: o config pode listar o NOME em vez do id, que é o que se
+    // sabe quando o produto muda de uma edição para a outra (o id só aparece na primeira venda)
+    const prodNomes = [g(r, col.pname), g(r, col.pnames)].filter(Boolean).join(' | ').split('|').map(x => normKey(x)).filter(Boolean);
+    const casa = lista => lista.some(alvo => prodIds.includes(alvo) || prodNomes.some(n => n.includes(normKey(alvo))));
     // order bump = fatura com um produto da lista orderBump; sem a lista, qualquer fatura com 2+ produtos
-    const bump = bumpIds.length ? prodIds.some(x => bumpIds.includes(x)) : prods.length > 1;
+    const bump = bumpIds.length ? casa(bumpIds) : prods.length > 1;
     // venda principal = fatura com o produto principal; sem a lista, tudo que não for só order bump
-    const main = produtos.length ? prodIds.some(x => produtos.includes(x)) : !(bumpIds.length && prods.every(x => bumpIds.includes(x)));
+    const main = produtos.length ? casa(produtos) : !(bumpIds.length && prods.every(x => bumpIds.includes(x)));
     if (!main && !bump) {
       // a cada lançamento o produto na Hubla muda; se o config não for atualizado, a venda some
       // do painel sem avisar — aqui fica o registro para aparecer no resumo da coleta
