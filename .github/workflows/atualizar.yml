@@ -82,11 +82,17 @@ jobs:
           ok=0; falhou=""
           for dir in clientes/*/; do
             cliente=$(basename "$dir")
-            if node refresh.js "$cliente"; then
+            # a saída vai para um arquivo para o motivo do erro entrar no aviso (visível na API
+            # de anotações do run, sem precisar abrir o log)
+            node refresh.js "$cliente" > "/tmp/$cliente.log" 2>&1 && status=0 || status=$?
+            cat "/tmp/$cliente.log"
+            if [ "$status" = "0" ]; then
               ok=$((ok+1))
             else
               falhou="$falhou $cliente"
-              echo "::warning title=Coleta falhou::$cliente não coletou nesta execução"
+              motivo=$(grep -i "erro" "/tmp/$cliente.log" | tail -1 | cut -c1-300)
+              [ -n "$motivo" ] || motivo=$(tail -1 "/tmp/$cliente.log" | cut -c1-300)
+              echo "::warning title=Coleta falhou::$cliente — $motivo"
             fi
           done
           if [ -n "$falhou" ]; then echo "clientes com falha:$falhou"; fi
@@ -99,8 +105,46 @@ jobs:
           path: clientes/*/out/cache
           key: meta-cache-${{ github.run_id }}
 
+      # O Pages republica o site inteiro a cada execução: sem isso, um cliente que falhou na
+      # coleta sairia do ar até voltar a coletar. A última publicação fica no cache e a página
+      # dele é reaproveitada (com o aviso de que os dados são da execução anterior).
+      - name: Restaurar a última publicação
+        uses: actions/cache/restore@v4
+        with:
+          path: publicado-anterior
+          key: site-${{ github.run_id }}
+          restore-keys: site-
+
       - name: Montar o site (sem colunas de contato)
         run: node build.js
+
+      - name: Manter no ar os clientes que não coletaram
+        run: |
+          mantidos=""
+          for c in $(node -e "
+            const fs=require('fs');
+            const ativos=fs.readdirSync('clientes').filter(d=>{
+              const p='clientes/'+d+'/config.json';
+              if(!fs.existsSync(p))return false;
+              return !JSON.parse(fs.readFileSync(p,'utf8')).suspenso;
+            });
+            console.log(ativos.join(' '));
+          "); do
+            if [ ! -f "public/$c/index.html" ] && [ -f "publicado-anterior/$c/index.html" ]; then
+              cp -r "publicado-anterior/$c" "public/$c"
+              mantidos="$mantidos $c"
+              echo "::warning title=Página reaproveitada::$c ficou no ar com os dados da execução anterior"
+            fi
+          done
+          if [ -n "$mantidos" ]; then echo "páginas reaproveitadas:$mantidos"; fi
+          rm -rf publicado-anterior
+          cp -r public publicado-anterior
+
+      - name: Guardar a publicação desta execução
+        uses: actions/cache/save@v4
+        with:
+          path: publicado-anterior
+          key: site-${{ github.run_id }}
 
       - uses: actions/configure-pages@v5
 
